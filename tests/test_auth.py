@@ -1276,3 +1276,56 @@ def test_a_dying_upstream_never_injects_a_second_status_line(client, server_modu
     )
     assert res.raw.count(b"HTTP/1.") == 1
     assert b"502" not in res.body
+
+
+# --------------------------------------------------------------------------- #
+# NexusVox: /nexusvox/* sits behind the same session as the studio
+# --------------------------------------------------------------------------- #
+
+
+def test_nexusvox_requires_a_session(client):
+    page = client.get("/nexusvox/index.html", headers={"Accept": HTML_ACCEPT})
+
+    assert page.status == 302
+    parsed = urllib.parse.urlparse(page.location)
+    assert parsed.path == "/login.html"
+    assert urllib.parse.parse_qs(parsed.query)["next"] == ["/nexusvox/index.html"]
+    assert client.get("/nexusvox/js/app.js").status == 401
+
+
+def test_nexusvox_is_served_cross_origin_isolated_after_login(client):
+    client.login()
+
+    page = client.get("/nexusvox/index.html", headers={"Accept": HTML_ACCEPT})
+    assert page.status == 200
+    assert b"js/app.js" in page.body
+    assert "no-store" in page.headers.get("Cache-Control", "")
+    assert_isolation_headers(page)
+
+    # Modules and the recognition worker must be isolated too, and revalidated so a
+    # deploy never pairs a fresh page with stale modules.
+    for path in ("/nexusvox/js/app.js", "/nexusvox/js/asr-worker.js", "/nexusvox/css/app.css"):
+        res = client.get(path)
+        assert res.status == 200, path
+        assert res.headers.get("Cache-Control") == "no-cache", path
+        assert_isolation_headers(res)
+    assert "javascript" in client.get("/nexusvox/js/app.js").headers.get("Content-Type", "")
+
+
+@pytest.mark.parametrize("path", ["/nexusvox", "/nexusvox/"])
+def test_nexusvox_folder_redirects_to_its_page(client, path):
+    res = client.get(path, headers={"Accept": HTML_ACCEPT})
+
+    assert res.status == 302
+    assert urllib.parse.urlparse(res.location).path == "/nexusvox/index.html"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/nexusvox/../server.py", "/nexusvox/%2e%2e/users.json", "/nexusvox/js/../../auth.py",
+     "/nexusvox/.hidden", "/nexusvox/missing.js"],
+)
+def test_nexusvox_never_serves_outside_its_folder(client, path):
+    client.login()
+
+    assert client.get(path).status == 404

@@ -38,6 +38,11 @@ python server.py                    # studio.html + /gradio_api proxy on 127.0.0
 python manage_users.py list         # studio login accounts — see "Studio authentication"
 ```
 
+**NexusVox unit tests (no build step, plain Node ≥ 22):**
+```sh
+node --test 'tests/nexusvox/*.test.mjs'   # the glob is required: Node 25 rejects a bare directory
+```
+
 **Fine-tuning:**
 ```sh
 python scripts/train_voxcpm_finetune.py --config_path conf/voxcpm_v2/voxcpm_finetune_lora.yaml
@@ -111,7 +116,7 @@ Optional post-processing stage. Wraps ModelScope's `speech_zipenhancer_ans_multi
 
 `server.py` puts a server-side session in front of the studio. `auth.py` holds the stores (PBKDF2-SHA256 password records in `users.json`, sessions in `.sessions.json`, an in-memory per-IP login throttle), `login.html` is the sign-in page, `manage_users.py` is the operator CLI, and `studio.html` carries the user chip and `signOut()`.
 
-`POST /api/login` sets an `HttpOnly` `voxcpm_session` cookie and everything off the public list is checked against it. A browser navigation without a session gets `302 /login.html?next=<original path>`; anything else gets `401 {"error":"Authentication required"}`. The gate covers `studio.html`, the `/gradio_api/*` proxy and `POST /api/i2v`. Reachable without a cookie: `/login.html`, `/login`, `/api/login`, `/api/me`, `/favicon.ico`, any `OPTIONS`, and `/_tmp/*` — `/_tmp/*` is public **deliberately**, because FAL.ai fetches the frame from the internet with no cookie. Static serving is an allowlist (`studio.html`, `login.html`, `favicon.ico`, and the `assets/`, `examples/`, `_tmp/` trees); everything else — `server.py`, `users.json`, `.git`, the logs — is a flat 404 whether signed in or not.
+`POST /api/login` sets an `HttpOnly` `voxcpm_session` cookie and everything off the public list is checked against it. A browser navigation without a session gets `302 /login.html?next=<original path>`; anything else gets `401 {"error":"Authentication required"}`. The gate covers `studio.html`, the `/gradio_api/*` proxy and `POST /api/i2v`. Reachable without a cookie: `/login.html`, `/login`, `/api/login`, `/api/me`, `/favicon.ico`, any `OPTIONS`, and `/_tmp/*` — `/_tmp/*` is public **deliberately**, because FAL.ai fetches the frame from the internet with no cookie. Static serving is an allowlist (`studio.html`, `login.html`, `favicon.ico`, and the `assets/`, `examples/`, `_tmp/`, `nexusvox/` trees); everything else — `server.py`, `users.json`, `.git`, the logs — is a flat 404 whether signed in or not.
 
 ### First boot on a fresh host
 
@@ -172,3 +177,20 @@ proxy_set_header X-Forwarded-Proto $scheme;
 - `Host` is what an incoming `Origin` is compared against before any CORS header is echoed, and is the origin handed to FAL.ai when `PUBLIC_HOST` is unset. Rewriting it breaks both.
 - `X-Real-IP` is not read by the app; keep it for nginx's own logs.
 - **nginx must proxy everything to `server.py` rather than serving any of it statically** — `server.py` sets the `COOP: same-origin` + `COEP: require-corp` pair that ffmpeg.wasm needs for `SharedArrayBuffer`, and a static location silently drops them and breaks the studio's video export (a bug this deployment has already hit once).
+
+## NexusVox
+
+A Khmer-first voice studio in `nexusvox/`, shown as the studio's **NexusVox** tab: text to speech, transcription and subtitles work; Cut, Dub, Docs, Sheets and Slides are honest "Planned" pages, and subtitle burn-in is not built. Its scope follows a third-party product teardown (`kamvox-scope-package.zip`), but the name, copy, samples and design are NexusVox's own — do not bring the reference product's text or assets in.
+
+- **No build step.** `nexusvox/index.html` loads `js/app.js` as an ES module and every file is served as-is. `nexusvox/package.json` only marks `js/` as ESM for Node's test runner.
+- **Serving.** `server.py` serves the tree behind the login gate (`/nexusvox` → `/nexusvox/index.html`) with `Cache-Control: no-cache`, so a deploy is picked up on the next load. nginx needs no change, and must not serve this folder statically either: the speech models' threaded WASM needs the COOP/COEP pair. After first paint the app also fetches every page module, so one tab never mixes code from two deploys.
+- **Embedding.** `studio.html` frames `/nexusvox/index.html` in a same-origin iframe the first time the tab opens (`#page-nexusvox`; deep link `/studio.html#nexusvox`). Studio tabs are matched by `data-page`, not position. The frame asks the studio to switch tabs with `postMessage({type: 'nexusvox:studio', page})`; the studio accepts it only from that frame's window on its own origin, and only for `create` or `voice`. A session that expires inside the frame sends the *top* page to login, with `next` pointing back at the tab.
+- **Modules.** `app.js` (shell, hash routes `#/voice`, `#/transcribe`, `#/subtitles`, `#/settings`, planned pages), `views/*` (one file per page), `engine.js` (Gradio calls), `asr.js` + `asr-worker.js` (in-browser recognition), `text.js` (part splitting, cue timing), `subs.js` (SRT/VTT), `audio.js` (WAV, MP3, recording, streamed playback), `store.js` (IndexedDB), `i18n.js` + `i18n/{en,km}.js`.
+- **DOM rule.** Build with `h()` and append with `add()` from `ui.js`, never `Element.append`: the DOM call writes a conditional child that came out `null` as the text "null".
+- **Engine calls** go through the same `/gradio_api` proxy as the studio: `call/generate` (+ its SSE stream), `upload`, `info` for the online check, and `call/_run_asr_if_needed` — SenseVoice, used only for English/Chinese voice-sample transcripts because it cannot read Khmer. `app.py` is untouched by NexusVox.
+- **In-browser recognition.** transformers.js 4.3.2 (jsdelivr) in a module worker on WASM; model files come from huggingface.co and are kept in Cache Storage `transformers-cache`. The registry is `MODELS` in `asr.js`. The Khmer fine-tune (`uddompang/whisper-small-khmer-v2-onnx`, from seanghay's model) has `timestamps: false`: asked for timestamps it invents English sentences, so it reads pieces of at most 8 s cut at pauses, and its text is timed from each piece's voiced span (`planChunks` → `voiceStart`/`voiceEnd`, then `buildCues`). Stock Whisper for English/Chinese keeps timestamp decoding on pieces of up to 28 s.
+- **Private windows** cannot keep the 353 MB fp32 Khmer encoder (`Cache.put` fails with "Unexpected internal error" in off-the-record profiles; normal profiles store it). There the accurate Khmer model works for the visit and downloads again next time, and the UI says exactly that.
+- **Other CDNs:** lamejs 1.2.1 (cdnjs) for MP3, Google Fonts (Atkinson Hyperlegible Next, Battambang). All load in CORS mode, which COEP requires.
+- **Browser storage:** IndexedDB `nexusvox` (`history`, `transcripts`, `voices`, `subtitles`); localStorage `nexusvox.prefs.v1` and `nexusvox.draft`.
+- **Strings.** Every UI string exists in both `i18n/en.js` and `i18n/km.js` with the same placeholders; `tests/nexusvox/i18n.test.mjs` enforces that, and that every literal key the code names exists. The Khmer text still needs a native speaker's review.
+- **`studio.html` carries the file-size guard's opt-out marker** (an HTML comment at the top). The guard hook blocks edits to files over 2,000 lines; the studio is one page by design, so new apps go beside it, as `nexusvox/` does, not into it.

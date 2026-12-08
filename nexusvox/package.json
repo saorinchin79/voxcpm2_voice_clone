@@ -1,0 +1,9 @@
+{
+  "name": "nexusvox",
+  "private": true,
+  "description": "NexusVox front-end. No build step: the browser loads js/ as ES modules. This file only tells Node that js/ is ESM, for the unit tests.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test '../tests/nexusvox/*.test.mjs'"
+  }
+}

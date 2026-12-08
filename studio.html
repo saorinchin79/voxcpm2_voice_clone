@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- # FILE-SIZE-OK: the studio is deliberately one self-contained page (server.py serves it from an allowlist).
+     New apps go beside it, not into it: NexusVox lives in /nexusvox/ and is only framed here. -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VoxCPM2 Studio</title>
@@ -73,6 +75,12 @@
   .page.active { display: flex; gap: 2rem; }
   .page-single { display: none; padding: 2rem; max-width: 900px; margin: 0 auto; width: 100%; flex-direction: column; gap: 1.5rem; }
   .page-single.active { display: flex; }
+  /* NexusVox is its own app with its own stylesheet, so it lives in a same-origin
+     iframe: none of the studio's global rules (nav, .card, .btn) can leak into it.
+     --nav-h is measured from the live nav, which wraps to two rows on phones. */
+  .page-embed { display: none; width: 100%; }
+  .page-embed.active { display: block; }
+  .page-embed iframe { display: block; width: 100%; height: calc(100dvh - var(--nav-h, 66px)); min-height: 420px; border: 0; background: var(--bg); }
 
   /* CARDS */
   .card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); padding: 1.5rem; }
@@ -235,9 +243,10 @@
       VoxCPM2 Studio
     </div>
     <div class="nav-tabs">
-      <button class="nav-tab active" onclick="showPage('create')">⬡ Create</button>
-      <button class="nav-tab" id="tab-review" onclick="showPage('review')" style="display:none">▶ Review</button>
-      <button class="nav-tab" onclick="showPage('voice')">◎ Voice</button>
+      <button class="nav-tab active" data-page="create" onclick="showPage('create')">⬡ Create</button>
+      <button class="nav-tab" id="tab-review" data-page="review" onclick="showPage('review')" style="display:none">▶ Review</button>
+      <button class="nav-tab" data-page="voice" onclick="showPage('voice')">◎ Voice</button>
+      <button class="nav-tab" data-page="nexusvox" onclick="showPage('nexusvox')">◈ NexusVox</button>
     </div>
     <div class="nav-right">
       <div class="status-badge status-idle" id="global-status">
@@ -1073,6 +1082,12 @@
       </div>
     </div>
   </div>
+
+  <!-- NEXUSVOX PAGE: framed on first open, so the studio never pays for it unused -->
+  <div class="page-embed" id="page-nexusvox">
+    <iframe id="nexusvox-frame" title="NexusVox" data-src="/nexusvox/index.html"
+            allow="autoplay; microphone; clipboard-read; clipboard-write"></iframe>
+  </div>
 </div>
 
 <script>
@@ -1232,16 +1247,45 @@ function renderKhmerVoiceTags() {
 }
 
 // ─── PAGE NAVIGATION ────────────────────────────────────────────────────────
+// Tabs are matched by data-page, not by position: the hidden Review tab sits
+// between the others, so an index map breaks the moment a tab is added.
+const PAGES = {create:'page-create', review:'page-review', voice:'page-voice', nexusvox:'page-nexusvox'};
 function showPage(name) {
-  document.querySelectorAll('.page,.page-single').forEach(p => p.classList.remove('active'));
-  const map = {create:'page-create', review:'page-review', voice:'page-voice'};
-  document.getElementById(map[name]).classList.add('active');
-  document.querySelectorAll('.nav-tab').forEach((t,i) => {
-    const tabs = ['create','review','voice'];
-    t.classList.toggle('active', tabs[i] === name);
-  });
+  if (!PAGES[name]) name = 'create';
+  document.querySelectorAll('.page,.page-single,.page-embed').forEach(p => p.classList.remove('active'));
+  document.getElementById(PAGES[name]).classList.add('active');
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.page === name));
+  if (name === 'nexusvox') openNexusVox();
   if (name === 'voice' && generatedVideoURL) showSidebarVideo();
+  // #nexusvox is the one deep link: a reload, or a sign-in bounce from inside the
+  // frame (it returns to the top page's URL), lands back on the same tab.
+  const hash = name === 'nexusvox' ? '#nexusvox' : '';
+  if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
 }
+
+function openNexusVox() {
+  const frame = document.getElementById('nexusvox-frame');
+  if (frame && !frame.getAttribute('src')) frame.src = frame.dataset.src;
+}
+
+// NexusVox's "open the studio" links ask this page to switch tabs. Only the frame
+// we own, on our own origin, may ask, and only for a page that exists.
+window.addEventListener('message', e => {
+  const frame = document.getElementById('nexusvox-frame');
+  if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
+  const d = e.data;
+  if (d && d.type === 'nexusvox:studio' && (d.page === 'create' || d.page === 'voice')) showPage(d.page);
+});
+
+// The frame fills the viewport under the nav, whose height changes when it wraps.
+(function trackNavHeight() {
+  const navEl = document.querySelector('nav');
+  if (!navEl) return;
+  const set = () => document.documentElement.style.setProperty('--nav-h', navEl.offsetHeight + 'px');
+  set();
+  if ('ResizeObserver' in window) new ResizeObserver(set).observe(navEl);
+  else window.addEventListener('resize', set);
+})();
 
 function selectFX(el) {
   document.querySelectorAll('.fx-card').forEach(c => c.classList.remove('selected'));
@@ -3323,6 +3367,7 @@ renderKhmerVoiceTags();
 analyzeText();
 checkAPI();
 loadEnhanceSettings();
+if (location.hash === '#nexusvox') showPage('nexusvox');
 
 // Attach debounced save to all slider/input settings
 [

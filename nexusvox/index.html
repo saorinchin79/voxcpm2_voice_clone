@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>NexusVox</title>
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<script>
+  // Theme, language and sidebar state before first paint, so nothing flashes.
+  (function () {
+    var d = document.documentElement, p = {};
+    try { p = JSON.parse(localStorage.getItem('nexusvox.prefs.v1') || '{}') || {}; } catch (e) {}
+    d.dataset.theme = p.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    var langs = navigator.languages || [navigator.language || 'en'];
+    var km = langs.some(function (l) { return String(l).toLowerCase().indexOf('km') === 0; });
+    d.lang = p.uiLang === 'km' || p.uiLang === 'en' ? p.uiLang : (km ? 'km' : 'en');
+    if (p.navCollapsed) d.classList.add('nav-collapsed');
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Battambang:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="modulepreload" href="js/i18n.js">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="shell.skip">Skip to content</a>
+<div class="shell">
+  <nav class="nav" id="nav" aria-label="NexusVox">
+    <div class="nav-top">
+      <a class="brand" href="#/voice">
+        <img class="brand-mark" src="img/mark.svg" alt="" width="32" height="32">
+        <span class="brand-text">
+          <span class="brand-name">NexusVox</span>
+          <span class="brand-tag" data-i18n="brand.tag">Khmer voice studio</span>
+        </span>
+      </a>
+      <button type="button" class="icon-btn ghost only-desktop" id="collapse-btn"></button>
+      <button type="button" class="icon-btn ghost only-mobile" id="close-btn" data-i18n-aria="shell.closeMenu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="nav-scroll" id="nav-links"></div>
+    <div class="nav-foot" id="nav-foot"></div>
+  </nav>
+  <div class="backdrop" id="backdrop" hidden></div>
+  <div class="content">
+    <header class="topbar">
+      <button type="button" class="icon-btn ghost" id="menu-btn" data-i18n-aria="shell.openMenu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <img class="brand-mark" src="img/mark.svg" alt="" width="28" height="28" style="width:28px;height:28px">
+      <span class="topbar-title" id="topbar-title">NexusVox</span>
+    </header>
+    <main id="main" tabindex="-1"><div class="wrap" id="views"></div></main>
+    <footer class="foot">
+      <div class="wrap">
+        <p data-i18n="foot.privacy"></p>
+        <p><span data-i18n="foot.ai"></span> <a href="#/settings" data-i18n="foot.credits"></a></p>
+      </div>
+    </footer>
+  </div>
+</div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<noscript><p style="padding:24px">NexusVox needs JavaScript.</p></noscript>
+</body>
+</html>

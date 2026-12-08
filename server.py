@@ -44,7 +44,7 @@ AUTH_DISABLED = os.environ.get('VOXCPM_AUTH_DISABLED') == '1'
 
 # The handler used to serve the whole repo (source, logs, .git). Only these are reachable.
 STATIC_FILES = ('studio.html', 'login.html', 'favicon.ico')
-STATIC_DIRS  = ('assets', 'examples', '_tmp')
+STATIC_DIRS  = ('assets', 'examples', '_tmp', 'nexusvox')
 # /_tmp/* stays public: FAL.ai fetches the jpg from the internet with no cookie.
 PUBLIC_PATHS = ('/login.html', '/login', '/favicon.ico', '/api/login', '/api/me')
 MAX_LOGIN_BODY = 8192
@@ -106,8 +106,13 @@ class SecureHandler(SimpleHTTPRequestHandler):
         # session surfaced as a bogus "engine Offline" badge instead of a login bounce.
         # Only the two entry-point documents revalidate; assets stay cacheable.
         try:
-            if self._url_path().endswith('.html'):
+            path = self._url_path()
+            if path.endswith('.html'):
                 self.send_header('Cache-Control', 'no-store, must-revalidate')
+            elif path.startswith('/nexusvox/'):
+                # NexusVox is ES modules: a heuristically cached module next to a fresh
+                # index.html is a half-deployed app. Revalidate (cheap 304s) every load.
+                self.send_header('Cache-Control', 'no-cache')
         except Exception:
             pass
         super().end_headers()
@@ -341,6 +346,9 @@ class SecureHandler(SimpleHTTPRequestHandler):
             return
         if path in ('/', '/index.html'):
             self._redirect('/studio.html' if self._current_user() else '/login.html')
+            return
+        if path in ('/nexusvox', '/nexusvox/'):
+            self._redirect('/nexusvox/index.html')
             return
         if path.startswith('/gradio_api/'):
             if self._gate():
